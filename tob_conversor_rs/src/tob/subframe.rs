@@ -2,7 +2,7 @@
 //! and the walk that turns one main frame into rows.
 
 use super::decode::time_ns_from_frame_header;
-use super::frame_gate::footer_offset_fits;
+use super::frame_gate::{StampRule, footer_offset_fits, trailing_empty_minor_end};
 use super::header::TobHeader;
 
 /// What one main frame holds: how many records, and where its clock stands
@@ -160,7 +160,10 @@ where
     );
     let mut next_record_id = main_beg;
 
-    let data_end = header.frame_nbytes.saturating_sub(4);
+    // A frame that closes with an empty minor frame holds records only up to
+    // the footer of the minor frame before it.
+    let data_end = trailing_empty_minor_end(frame_buf, header, StampRule::Neighbourhood)
+        .unwrap_or_else(|| header.frame_nbytes.saturating_sub(4));
     let line_step = header.line_nbytes + header.data_line_padding;
     let mut off = if header.is_tob2 { 8usize } else { 12usize };
     let mut rows = 0usize;
