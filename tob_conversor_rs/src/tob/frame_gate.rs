@@ -167,14 +167,18 @@ pub fn is_valid_main_frame_with(frame_buf: &[u8], header: &TobHeader, rule: Stam
 /// the frame empty. The main footer then carries `E` and `M`, and its offset is
 /// the size of that empty tail; it does not mean the frame was never written.
 /// The minor frame before the tail ends with its own footer, and the two must
-/// agree: that footer's stamp is the table's, its `E` flag is clear, and its
-/// offset is the size of the minor frame, i.e. exactly the bytes before the
-/// tail. A frame of a never-written ring has no such pair. The records are the
-/// bytes between the frame header and that inner footer.
+/// agree: that footer's stamp is the table's and its offset is the size of the
+/// minor frame, i.e. exactly the bytes before the tail. A frame of a
+/// never-written ring has no such pair. The records are the bytes between the
+/// frame header and that inner footer. The inner footer's own `E` flag says
+/// nothing about them: the last frame of a collected card carries it on a minor
+/// frame full of records. Like every frame, this one is emitted only once the
+/// gate has seen the next frame continue its record numbers and its clock.
 ///
-/// Measured on `AL_101.dat` (AL_100, CR1000X, 1 MIN): four such frames, each
-/// holding the last records before a stop (11, 2 and 4 of them), which the
-/// reader used to drop with the rest of the frame.
+/// Measured on `AL_101.dat` (AL_100, CR1000X, 1 MIN): four such frames, holding
+/// the last records before three stops (11, 2 and 4 of them) and the last 8
+/// records before the card was collected, which the reader used to drop with the
+/// rest of the frame.
 pub(crate) fn trailing_empty_minor_end(
     frame_buf: &[u8],
     header: &TobHeader,
@@ -198,7 +202,6 @@ pub(crate) fn trailing_empty_minor_end(
     let inner_at = minor_end - 4;
     let inner = u32::from_le_bytes(frame_buf[inner_at..minor_end].try_into().ok()?);
     let agrees = stamp_matches((inner >> 16) as u16, header, rule)
-        && inner & footer::FLAG_EMPTY == 0
         && (inner & footer::OFFSET_MASK) as usize == minor_end;
     agrees.then_some(inner_at)
 }
@@ -427,6 +430,16 @@ impl FrameGate {
             return Admit::Current;
         }
 
+        // A frame that closes with an empty tail is the last one a stop
+        // wrote, so nothing after it can confirm it: it is only ever taken as
+        // the continuation of the frame before it, above. Taken on trust or
+        // on its own it could start a run, and a first read that finds only
+        // that frame would then shut out the recovery read the file needs.
+        if trailing_empty_minor_end(frame_buf, header, self.rule).is_some() {
+            self.stats.rejected_unconfirmed += 1;
+            return Admit::Skip;
+        }
+
         // A logger fills its ring from the front, so the frame at the base is
         // real data by construction; it is the frames *after* the write
         // pointer that are leftovers. That holds for a file the logger itself
@@ -605,13 +618,40 @@ mod tests {
         assert!(seen.iter().all(|(_, line)| line != &[0xAA, 0xAA]), "read the stale tail");
     }
 
+    /// The last frame of a collected card: the inner footer carries `E` too.
+    #[test]
+    fn empty_tail_after_a_card_close_is_valid() {
+        let h = header();
+        let f = frame_with_empty_tail(5, 26, (1 << 15) | (1 << 13));
+        assert!(is_valid_main_frame(&f, &h));
+        assert_eq!(walk_frame(&f, &h, |_, _, _| {}).rows, 5);
+    }
+
+    /// An empty-tail frame is taken only as the continuation of a run, never
+    /// on ring-start trust or on its own.
+    #[test]
+    fn an_empty_tail_frame_only_continues_a_run() {
+        let h = header();
+        let mut tail = frame_with_empty_tail(5, 26, 1 << 15);
+        let mut g = FrameGate::new();
+        assert_eq!(feed(&mut g, &tail, &h), Admit::Skip);
+        let mut g = FrameGate::new();
+        assert_eq!(feed(&mut g, &frame(0, 0, STAMP), &h), Admit::Current);
+        tail[0..4].copy_from_slice(&14u32.to_le_bytes());
+        tail[8..12].copy_from_slice(&14u32.to_le_bytes());
+        assert_eq!(feed(&mut g, &tail, &h), Admit::Current);
+        assert_eq!(g.stats().frames_accepted, 2);
+    }
+
     #[test]
     fn empty_tail_needs_an_agreeing_inner_footer() {
         let h = header();
         // the inner footer claims a minor frame of the wrong size
         assert!(!is_valid_main_frame(&frame_with_empty_tail(5, 24, 1 << 15), &h));
-        // the inner footer is itself empty
-        assert!(!is_valid_main_frame(&frame_with_empty_tail(5, 26, 1 << 13), &h));
+        // nor a stamp of another table
+        let mut f = frame_with_empty_tail(5, 26, 1 << 15);
+        f[24..28].copy_from_slice(&((4662u32 << 16) | (1 << 15) | 26).to_le_bytes());
+        assert!(!is_valid_main_frame(&f, &h));
         // E | M with no offset is an empty frame
         assert!(!is_valid_main_frame(&frame(1, 0, STAMP | (1 << 14) | (1 << 13)), &h));
     }
