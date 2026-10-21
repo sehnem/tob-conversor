@@ -95,3 +95,29 @@ def test_reader_frame_stats_match_the_scan(tob3_file: Path) -> None:
     stats = reader.frame_stats
     assert stats.frames_accepted == tob.scan_frames(tob3_file).frames_accepted
     assert "frames_accepted=2" in repr(stats)
+
+
+def test_to_toa5_writes_header_and_rows(tob3_file: Path, tmp_path: Path) -> None:
+    out = tmp_path / "toa5"
+    files, stats = tob.to_toa5(tob3_file, out)
+    assert files == 1
+    assert stats.frames_accepted == 2
+    (written,) = out.glob("*.dat")
+    lines = written.read_text().splitlines()
+    assert lines[0].startswith('"TOA5","ST","CR1000X","123"')
+    assert lines[1] == '"TIMESTAMP","A","B"'
+    assert lines[2] == '"TS","V","V"'
+    assert lines[3] == '"","Smp","Smp"'
+    assert len(lines) == 6
+    assert all(row.endswith(",14.22,14.22") for row in lines[4:])
+
+
+def test_to_toa5_writes_nan(tob3_file_with_nan: Path, tmp_path: Path) -> None:
+    tob.to_toa5(tob3_file_with_nan, tmp_path / "toa5")
+    (written,) = (tmp_path / "toa5").glob("*.dat")
+    assert written.read_text().splitlines()[4].endswith(',14.22,"NAN"')
+
+
+def test_to_toa5_rejects_zero_split(tob3_file: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        tob.to_toa5(tob3_file, tmp_path, split_minutes=0)

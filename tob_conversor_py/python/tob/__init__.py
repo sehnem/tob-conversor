@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 from tob._core import FrameStats, Header, to_parquet
 from tob._core import read_header as _read_header
 from tob._core import scan_frames as _scan_frames
+from tob._core import to_toa5 as _to_toa5
 from tob._lazy import TobLazyFrame
 from tob.duckdb import open_tob
 
@@ -27,6 +28,7 @@ __all__ = [
     "scan_frames",
     "scan_tob",
     "to_parquet",
+    "to_toa5",
 ]
 
 
@@ -56,6 +58,23 @@ def scan_frames(path: str | Path) -> FrameStats:
     (620883, 2055272)
     """
     return _scan_frames(str(Path(path)))
+
+
+def to_toa5(
+    path: str | Path,
+    output_dir: str | Path,
+    *,
+    split_minutes: int = 30,
+    include_record: bool = False,
+) -> tuple[int, FrameStats]:
+    """Convert a TOB file to TOA5 text files, one per *split_minutes* interval.
+
+    Each file is named ``<stem>_YYYY_MM_DD_HHMM.dat`` after its first record and
+    written to *output_dir*, formatted as the ``tobconversor`` CLI writes TOA5.
+    Returns the number of files written and the frame statistics of the read
+    (see `scan_frames`).
+    """
+    return _to_toa5(str(Path(path)), str(Path(output_dir)), split_minutes, include_record)
 
 
 @overload

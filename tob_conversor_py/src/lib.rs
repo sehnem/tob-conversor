@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use tobconversor::{
-    TobBatchReader, batch_to_ipc_stream_bytes, convert_tob_to_parquet, parse_tob_header,
-    scan_frame_stats, schema_to_ipc_stream_bytes, to_arrow_ipc_bytes, to_arrow_ipc_file,
+    TobBatchReader, batch_to_ipc_stream_bytes, convert_streaming_with_stats,
+    convert_tob_to_parquet, parse_tob_header, scan_frame_stats, schema_to_ipc_stream_bytes,
+    to_arrow_ipc_bytes, to_arrow_ipc_file,
 };
 
 /// Parsed representation of the 6-line ASCII TOB header.
@@ -151,12 +152,35 @@ fn scan_frames(path: PathBuf) -> PyResult<FrameStats> {
 
 /// Convert a TOB file to a Parquet file in `output_dir`.
 ///
-/// Returns the number of rows written (0 if the file contained no valid frames).
+/// Returns the number of files written: 1, or 0 if the file contained no valid frames.
 #[pyfunction]
 #[pyo3(signature = (input, output_dir, include_record = false))]
 fn to_parquet(input: PathBuf, output_dir: PathBuf, include_record: bool) -> PyResult<usize> {
     convert_tob_to_parquet(&input, &output_dir, include_record)
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e))
+}
+
+/// Convert a TOB file to TOA5 files in `output_dir`, one per `split_minutes`
+/// interval, each named `<stem>_YYYY_MM_DD_HHMM.dat` after its first record.
+///
+/// Returns `(files_written, frame_stats)`. The GIL is released while converting.
+#[pyfunction]
+#[pyo3(signature = (input, output_dir, split_minutes = 30, include_record = false))]
+fn to_toa5(
+    py: Python<'_>,
+    input: PathBuf,
+    output_dir: PathBuf,
+    split_minutes: usize,
+    include_record: bool,
+) -> PyResult<(usize, FrameStats)> {
+    if split_minutes == 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "split_minutes must be at least 1",
+        ));
+    }
+    py.detach(|| convert_streaming_with_stats(&input, &output_dir, split_minutes, include_record))
+        .map(|(files, stats)| (files, FrameStats::from(stats)))
+        .map_err(pyo3::exceptions::PyRuntimeError::new_err)
 }
 
 /// Serialize a TOB file to Arrow IPC File format bytes (in memory).
@@ -248,6 +272,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_header, m)?)?;
     m.add_function(wrap_pyfunction!(scan_frames, m)?)?;
     m.add_function(wrap_pyfunction!(to_parquet, m)?)?;
+    m.add_function(wrap_pyfunction!(to_toa5, m)?)?;
     m.add_function(wrap_pyfunction!(to_arrow_ipc, m)?)?;
     m.add_function(wrap_pyfunction!(to_arrow_ipc_file_py, m)?)?;
     Ok(())
