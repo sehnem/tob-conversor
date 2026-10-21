@@ -44,7 +44,7 @@ fn synthetic_cr1000_roundtrip() {
     assert!(!text.lines().nth(1).unwrap().contains("RECORD"));
     let data_line = text
         .lines()
-        .find(|l| l.contains("14.219999") || l.contains("14.22"))
+        .find(|l| l.contains(",14.22"))
         .expect("data row with FP2 battery-like values");
     assert!(data_line.starts_with('"'));
     let _ = fs::remove_dir_all(&dir);

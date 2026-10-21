@@ -12,11 +12,14 @@ pub(crate) fn decode_fp2(bytes: &[u8], fp2_nan: f32) -> f32 {
     let sign = (fp2 >> 15) & 1;
     let exponent = (fp2 >> 13) & 3;
     let mantissa = (fp2 & 0x1FFF) as f32;
+    // FP2 is decimal: mantissa × 10^-exponent. Divide by the exact power of ten
+    // (IEEE division is correctly rounded) rather than multiply by 0.1/0.01/0.001,
+    // which f32 cannot hold exactly: 1422 × 0.01f32 is 14.219999, not 14.22.
     let res = match exponent {
         0 => mantissa,
-        1 => mantissa * 1e-1,
-        2 => mantissa * 1e-2,
-        _ => mantissa * 1e-3,
+        1 => mantissa / 10.0,
+        2 => mantissa / 100.0,
+        _ => mantissa / 1000.0,
     };
     if res >= fp2_nan || res.is_nan() {
         return f32::NAN;
@@ -401,6 +404,28 @@ mod tests {
     fn ascii_field() {
         let v = b"hello\0\0".to_vec();
         assert_eq!(format_field_toa5(&Ascii(8), &v, FP2_CR1000), "\"hello\"");
+    }
+
+    #[test]
+    fn fp2_is_the_nearest_f32_to_its_decimal_value() {
+        // Every FP2 code below the NaN threshold, both signs.
+        for code in 0u16..=u16::MAX {
+            let bytes = code.to_be_bytes();
+            let v = decode_fp2(&bytes, 7999.0);
+            let sign = if code & 0x8000 != 0 { "-" } else { "" };
+            let exponent = (code >> 13) & 3;
+            let mantissa = code & 0x1FFF;
+            let exact: f32 = format!("{sign}{mantissa}e-{exponent}").parse().unwrap();
+            if exact.abs() >= 7999.0 {
+                continue;
+            }
+            assert_eq!(
+                v.to_bits(),
+                exact.to_bits(),
+                "code {code:#06x}: {v} != {exact}"
+            );
+        }
+        assert_eq!(decode_fp2(&[0x45, 0x8E], 7999.0).to_string(), "14.22");
     }
 
     #[test]
