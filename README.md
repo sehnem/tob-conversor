@@ -228,3 +228,9 @@ cargo clippy --manifest-path tob_conversor_rs/Cargo.toml -- -D warnings
 # Install pre-commit hooks
 pip install pre-commit && pre-commit install
 ```
+
+---
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
