@@ -6,10 +6,20 @@ frame structures are tested end-to-end through the Python wrappers.
 
 from __future__ import annotations
 
+import importlib.util
 import struct
 from pathlib import Path
 
 import pytest
+
+# The pandas and DuckDB engines are optional extras (`tob[pandas]`, `tob[duckdb]`).
+needs_pandas = pytest.mark.skipif(
+    not (importlib.util.find_spec("pandas") and importlib.util.find_spec("pyarrow")),
+    reason="the pandas engine needs tob[pandas]",
+)
+needs_duckdb = pytest.mark.skipif(
+    importlib.util.find_spec("duckdb") is None, reason="the duckdb engine needs tob[duckdb]"
+)
 
 # Matches VAL_STAMP used in the Rust test helpers.
 VAL_STAMP: int = 4660  # 0x1234

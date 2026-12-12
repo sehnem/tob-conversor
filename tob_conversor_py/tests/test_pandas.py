@@ -5,9 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 import tob
+
+pd = pytest.importorskip("pandas")
+pytest.importorskip("pyarrow")
 
 
 def test_returns_dataframe(tob3_file: Path) -> None:

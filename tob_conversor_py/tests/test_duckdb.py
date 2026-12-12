@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import duckdb
 import pytest
 import tob
+from conftest import needs_pandas
+
+duckdb = pytest.importorskip("duckdb")
 
 
 def test_returns_relation(tob3_file: Path) -> None:
@@ -16,7 +18,7 @@ def test_returns_relation(tob3_file: Path) -> None:
 
 def test_row_count(tob3_file: Path) -> None:
     rel = tob.read_tob(tob3_file, engine="duckdb")
-    row = rel.count("*").fetchone()
+    row = rel.count("*").fetchall()[0]
     assert row is not None
     assert row[0] == 2
 
@@ -27,12 +29,14 @@ def test_column_names(tob3_file: Path) -> None:
     assert "A" in rel.columns
 
 
+@needs_pandas
 def test_sql_query(tob3_file: Path) -> None:
     rel = tob.read_tob(tob3_file, engine="duckdb")
     result = rel.filter("A > 10").fetchdf()
     assert len(result) == 2
 
 
+@needs_pandas
 def test_to_pandas(tob3_file: Path) -> None:
     rel = tob.read_tob(tob3_file, engine="duckdb")
     df = rel.df()
@@ -44,6 +48,6 @@ def test_real_file() -> None:
     if not data_file.exists():
         pytest.skip("real data file not present")
     rel = tob.read_tob(data_file, engine="duckdb")
-    row = rel.count("*").fetchone()
+    row = rel.count("*").fetchall()[0]
     assert row is not None
     assert row[0] > 0

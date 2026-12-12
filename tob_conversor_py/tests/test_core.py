@@ -74,12 +74,12 @@ def test_scan_frames_reports_a_card_with_no_run_as_empty(tob3_junk_only_file: Pa
     assert stats.frames_read > 0
     assert stats.frames_accepted == 0
     # No invented rows: the stamp collisions in the file do not become data.
-    assert len(tob.read_tob(tob3_junk_only_file)) == 0
+    assert len(tob.read_tob(tob3_junk_only_file, engine="polars")) == 0
 
 
 def test_off_by_one_stamps_are_recovered(tob3_off_by_one_file: Path) -> None:
     """EX-1: a fragment whose footers carry ``val_stamp + 1`` still reads."""
-    df = tob.read_tob(tob3_off_by_one_file)
+    df = tob.read_tob(tob3_off_by_one_file, engine="polars")
     assert len(df) == 4
     stats = tob.scan_frames(tob3_off_by_one_file)
     assert stats.frames_accepted == 4

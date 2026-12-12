@@ -7,6 +7,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 import tob
+from conftest import needs_duckdb, needs_pandas
 
 # ── scan_tob — schema available before collect ────────────────────────────────
 
@@ -104,6 +105,7 @@ def test_collect_after_close_raises(tob3_file: Path) -> None:
 # ── read_tob_chunks — streaming behaviour ─────────────────────────────────────
 
 
+@needs_pandas
 def test_chunks_yields_dataframes(tob3_file: Path) -> None:
     """Each yielded item must be a pandas DataFrame with the expected columns."""
     import pandas as pd
@@ -114,6 +116,7 @@ def test_chunks_yields_dataframes(tob3_file: Path) -> None:
     assert all("A" in c.columns for c in chunks)
 
 
+@needs_pandas
 def test_chunks_total_rows_matches_eager(tob3_file: Path) -> None:
     """Total rows across all chunks must equal the eager read row count."""
     eager_count = len(tob.read_tob(tob3_file, engine="pandas"))
@@ -121,6 +124,7 @@ def test_chunks_total_rows_matches_eager(tob3_file: Path) -> None:
     assert chunked_count == eager_count
 
 
+@needs_pandas
 def test_chunks_respects_chunksize(tob3_file: Path) -> None:
     """With chunksize=1 on a 2-row file, exactly 2 chunks of 1 row each are yielded."""
     chunks = list(tob.read_tob_chunks(tob3_file, chunksize=1))
@@ -128,6 +132,7 @@ def test_chunks_respects_chunksize(tob3_file: Path) -> None:
     assert all(len(c) == 1 for c in chunks)
 
 
+@needs_pandas
 def test_chunks_single_chunk_when_size_exceeds_rows(tob3_file: Path) -> None:
     """A chunksize larger than the file yields a single chunk with all rows."""
     chunks = list(tob.read_tob_chunks(tob3_file, chunksize=10_000))
@@ -135,12 +140,14 @@ def test_chunks_single_chunk_when_size_exceeds_rows(tob3_file: Path) -> None:
     assert len(chunks[0]) == 2
 
 
+@needs_pandas
 def test_chunks_utc_false_strips_timezone(tob3_file: Path) -> None:
     """utc=False must produce naive timestamps in every chunk."""
     for chunk in tob.read_tob_chunks(tob3_file, utc=False):
         assert chunk["TIMESTAMP"].dt.tz is None
 
 
+@needs_pandas
 def test_chunks_include_record_adds_column(tob3_file: Path) -> None:
     """include_record=True must include a RECORD column in every chunk."""
     for chunk in tob.read_tob_chunks(tob3_file, include_record=True):
@@ -150,6 +157,7 @@ def test_chunks_include_record_adds_column(tob3_file: Path) -> None:
 # ── duckdb — lazy relation ────────────────────────────────────────────────────
 
 
+@needs_duckdb
 def test_duckdb_returns_relation_not_data(tob3_file: Path) -> None:
     """read_tob with engine='duckdb' must return a DuckDBPyRelation, not a DataFrame."""
     import duckdb
@@ -158,6 +166,7 @@ def test_duckdb_returns_relation_not_data(tob3_file: Path) -> None:
     assert isinstance(result, duckdb.DuckDBPyRelation)
 
 
+@needs_duckdb
 def test_duckdb_sql_filter_applied_lazily(tob3_file: Path) -> None:
     """SQL WHERE on the relation must reduce rows without pre-fetching all data."""
     rel = tob.read_tob(tob3_file, engine="duckdb")
@@ -166,6 +175,7 @@ def test_duckdb_sql_filter_applied_lazily(tob3_file: Path) -> None:
     assert filtered.fetchall() == []
 
 
+@needs_duckdb
 def test_duckdb_sql_select_columns(tob3_file: Path) -> None:
     """Column projection on the relation must be honoured."""
     rel = tob.read_tob(tob3_file, engine="duckdb")
@@ -176,6 +186,7 @@ def test_duckdb_sql_select_columns(tob3_file: Path) -> None:
     assert len(rows[0]) == 1  # only 1 column
 
 
+@needs_duckdb
 def test_duckdb_chained_operations(tob3_file: Path) -> None:
     """Multiple chained DuckDB operations must yield the correct result set."""
     rel = tob.read_tob(tob3_file, engine="duckdb")

@@ -95,21 +95,19 @@ def read_tob(
         When ``False``, strip the UTC timezone from the TIMESTAMP column so it
         becomes a naive datetime.  The values are not shifted — they remain UTC.
     """
-    from tob._arrow import ipc_bytes_to_table
+    from tob._arrow import ipc_bytes_to_pandas, ipc_bytes_to_polars
     from tob._core import to_arrow_ipc
 
     ipc_bytes = to_arrow_ipc(str(Path(path)), include_record)
     if not ipc_bytes:
         raise ValueError(f"No data written from {path!r} — file may be empty or invalid")
 
-    table = ipc_bytes_to_table(ipc_bytes)
-
     if engine == "pandas":
-        return _read_pandas(table, utc=utc)
+        return _strip_utc_pandas(ipc_bytes_to_pandas(ipc_bytes), utc=utc)
     elif engine == "polars":
-        return _read_polars(table, utc=utc)
+        return _strip_utc_polars(ipc_bytes_to_polars(ipc_bytes), utc=utc)
     elif engine == "duckdb":
-        return _read_duckdb(table)
+        return _read_duckdb(ipc_bytes_to_polars(ipc_bytes))
     else:
         raise ValueError(f"Unknown engine {engine!r}. Choose 'pandas', 'polars', or 'duckdb'")
 
@@ -170,41 +168,48 @@ def read_tob_chunks(
     utc:
         When ``False``, strip the UTC timezone from the TIMESTAMP column.
     """
-    from tob._arrow import ipc_stream_chunk_to_record_batch
+    from tob._arrow import ipc_stream_chunk_to_pandas
     from tob._core import TobReader
 
     for chunk_bytes in TobReader(str(Path(path)), include_record, chunksize):
-        rb = ipc_stream_chunk_to_record_batch(chunk_bytes)
-        df = rb.to_pandas()
-        if not utc:
-            df["TIMESTAMP"] = df["TIMESTAMP"].dt.tz_convert(None)
-        yield df
+        yield _strip_utc_pandas(ipc_stream_chunk_to_pandas(chunk_bytes), utc=utc)
 
 
 # ── Engine implementations ────────────────────────────────────────────────────
 
 
-def _read_pandas(table, *, utc: bool) -> pd.DataFrame:
-    df = table.to_pandas()
+def _strip_utc_pandas(df: pd.DataFrame, *, utc: bool) -> pd.DataFrame:
     if not utc:
         df["TIMESTAMP"] = df["TIMESTAMP"].dt.tz_convert(None)
     return df
 
 
-def _read_polars(table, *, utc: bool) -> pl.DataFrame:
-    from typing import cast
-
-    import polars as pl
-
-    df = cast(pl.DataFrame, pl.from_arrow(table))
+def _strip_utc_polars(df: pl.DataFrame, *, utc: bool) -> pl.DataFrame:
     if not utc:
+        import polars as pl
+
         df = df.with_columns(pl.col("TIMESTAMP").dt.replace_time_zone(None))
     return df
 
 
-def _read_duckdb(table) -> duckdb.DuckDBPyRelation:
+class _ArrowStream:
+    """Hands a Polars frame to DuckDB through the Arrow C stream interface.
+
+    Registering the frame itself makes DuckDB convert it with PyArrow.  This wrapper
+    exposes only ``__arrow_c_stream__``, so no PyArrow is needed, and each scan asks
+    Polars for a fresh stream, so the relation can run more than once.
+    """
+
+    def __init__(self, frame: pl.DataFrame) -> None:
+        self._frame = frame
+
+    def __arrow_c_stream__(self, requested_schema: object = None) -> object:
+        return self._frame.__arrow_c_stream__(requested_schema)
+
+
+def _read_duckdb(frame: pl.DataFrame) -> duckdb.DuckDBPyRelation:
     import duckdb
 
     conn = duckdb.connect()
-    conn.register("tob_data", table)
+    conn.register("tob_data", _ArrowStream(frame))
     return conn.sql("SELECT * FROM tob_data")

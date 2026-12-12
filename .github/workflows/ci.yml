@@ -72,10 +72,18 @@ jobs:
         run: |
           pip install maturin
           maturin build --release --manifest-path tob_conversor_py/Cargo.toml --out dist
-          pip install dist/*.whl
+          pip install "$(echo dist/*.whl)[all]"
 
       - name: Install test dependencies
         run: pip install pytest pytest-cov matplotlib numpy
 
       - name: Run tests
         run: pytest tob_conversor_py/tests/ -v --tb=short
+
+      # A plain `pip install tob` pulls Polars only: the Polars engine must work
+      # there, and the tests that need an extra must skip rather than fail.
+      - name: Run tests with only Polars installed
+        run: |
+          python -m venv slim
+          slim/bin/pip install "$(echo dist/*.whl)" pytest numpy pytz
+          slim/bin/python -m pytest tob_conversor_py/tests/ -v --tb=short

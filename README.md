@@ -11,8 +11,8 @@ loading for large files, and a CLI for batch TOA5 / Parquet export.
 | | |
 |---|---|
 | **Input formats** | TOB1 (5-line header), TOB2 / TOB3 (6-line header) — auto-detected |
-| **Python engines** | `pandas`, `polars`, `duckdb` |
-| **Lazy / chunked** | `scan_tob` (Polars lazy frame) and `read_tob_chunks` (pandas iterator) |
+| **Python engines** | `polars` (always installed); `pandas` and `duckdb` through the extras `tob[pandas]` and `tob[duckdb]` |
+| **Lazy / chunked** | `scan_tob` (Polars lazy frame) and `read_tob_chunks` (pandas iterator, needs `tob[pandas]`) |
 | **Schema introspection** | `read_header` — parse metadata without touching binary data |
 | **Column types** | 21 Campbell Scientific types (IEEE4, FP2, INT, BOOL, ASCII, NSEC…) |
 | **NaN handling** | Logger-model-aware FP2 thresholds; `None` / `NaN` in every engine |
@@ -95,6 +95,22 @@ maturin develop --release
 # 3. Install optional dev dependencies (pytest, matplotlib, …)
 pip install ".[dev]"
 ```
+
+### Engines and extras
+
+A plain install needs only Polars, and Polars reads the Arrow data from the Rust core
+itself, so no PyArrow is installed. The other engines are extras:
+
+| Install | Adds | Engine |
+|---|---|---|
+| `tob` | `polars` | `engine="polars"`, `scan_tob` |
+| `tob[pandas]` | `pandas`, `pyarrow` | `engine="pandas"`, `read_tob_chunks` |
+| `tob[duckdb]` | `duckdb` | `engine="duckdb"`, `open_tob` |
+| `tob[all]` | all of the above | every engine |
+
+`read_tob` defaults to `engine="pandas"`; without `tob[pandas]`, pass `engine="polars"` or
+install the extra. Asking for an engine whose extra is missing raises an `ImportError`
+that names it. (DuckDB's own `.df()` conversion also needs pandas.)
 
 ---
 

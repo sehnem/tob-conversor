@@ -6,12 +6,14 @@ build-backend = "maturin"
 name = "tob"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = [
-    "pyarrow>=18.0",
-    "pandas>=2.0",
-    "polars>=1.0",
-    "duckdb>=1.0",
-]
+dependencies = ["polars>=1.3"]
+
+# Polars is the default engine and needs nothing else.  The other engines are extras
+# so an application that reads Polars frames does not ship their (large) wheels.
+[project.optional-dependencies]
+pandas = ["pandas>=2.0", "pyarrow>=18.0"]
+duckdb = ["duckdb>=1.1.3"]
+all = ["pandas>=2.0", "pyarrow>=18.0", "duckdb>=1.1.3"]
 
 [tool.maturin]
 python-source = "python"
@@ -32,6 +34,9 @@ python-version = "3.12"
 [dependency-groups]
 dev = [
     "maturin>=1.8",
+    "pandas>=2.0",
+    "pyarrow>=18.0",
+    "duckdb>=1.1.3",
     "matplotlib>=3.8",
     "numpy>=1.24",
     "pytest>=8.0",
